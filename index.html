@@ -57,6 +57,7 @@
   .amt-sum b{color:var(--accent)}
   .thumbs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}
   .thumb{position:relative;width:96px;font-size:11px;color:var(--muted);word-break:break-all}
+  .ver{margin-top:14px;font-size:12px;color:var(--muted);text-align:center}
   .thumb .st{position:absolute;left:4px;top:4px;background:rgba(0,0,0,.62);color:#fff;font-size:11px;font-style:normal;padding:1px 5px;border-radius:4px}
   .thumb .st.bad{background:#b3261e}
   .thumb img,.thumb .pdf{width:96px;height:96px;object-fit:cover;border-radius:6px;border:1px solid var(--line);display:block}
@@ -232,6 +233,7 @@ function startUpload(x, redraw){
     return call('uploadFile', r.data);
   }).then(function(id){
     x.old = { id: id, name: x.file.name, mime: x.file.type || '', u: Date.now() };
+    x.file = { name: x.file.name, type: x.file.type || '' };   // 已上傳，放掉原始照片省記憶體
     x.busy = false; x.failed = false;
     if (redraw) redraw();
     saveDraft();
@@ -287,7 +289,12 @@ function uploader(cat, el, accept, pre){
 }
 
 /* ---------- 草稿：網頁被重新載入時，把填到一半的資料帶回 ---------- */
+var PAGE_VER = 'v13（1151222）';
 var DRAFT_KEY = 'travelSubsidyDraft1', DRAFT_T = null;
+function storageOK(){ try { localStorage.setItem('__t', '1'); localStorage.removeItem('__t'); return true; } catch (e) { return false; } }
+// 開相機、切到別的 App 時網頁會被暫停，先把草稿存起來
+document.addEventListener('visibilitychange', function(){ if (document.hidden) saveDraft(); });
+window.addEventListener('pagehide', function(){ saveDraft(); });
 var DRAFT_FIELDS = ['aStore','aName','aStart','aPlace','aFrom','aTo','aEmail'];
 function draftRec(arr){
   return (arr || []).filter(function(x){ return x.old && x.old.u; })
@@ -308,7 +315,10 @@ function saveDraft(){
       var nt = $('.nt', row); if (nt) d.note[c.key] = nt.value;
     });
     localStorage.setItem(DRAFT_KEY, JSON.stringify(d));
-  } catch (e) {}
+    var sv = $('#aSaved'); if (sv) sv.textContent = '✓ 已自動暫存（' + new Date().toTimeString().slice(0, 8) + '）';
+  } catch (e) {
+    var sv2 = $('#aSaved'); if (sv2) sv2.textContent = '⚠ 無法暫存';
+  }
 }
 function clearDraft(){ try { localStorage.removeItem(DRAFT_KEY); } catch (e) {} }
 function restoreDraft(){
@@ -437,11 +447,14 @@ function renderApply(){
     '<label><input type="checkbox" id="c1">我確認上傳的單據都是這趟旅遊的費用，電子發票都有附消費明細。</label>' +
     '<label><input type="checkbox" id="c2">我會在送出申請後一週內，把費用收據正本送回人資部。</label>' +
       '</div><p class="note">送出後由店長、區經理在線上簽核，再送人資、財務、總經理。主管簽核前可以自己修改；簽核後被退回，只接受一次補件。</p>' +
-  '<div id="aErr"></div><button type="button" class="primary big" id="aSubmit">送出申請</button><div id="aProg"></div></div>';
+  '<div id="aErr"></div><button type="button" class="primary big" id="aSubmit">送出申請</button><div id="aProg"></div>' +
+  '<p class="ver">網頁版本 ' + PAGE_VER + '　<span id="aSaved"></span></p></div>';
 
   uploader('photo', $('#upPhoto'), 'image/*', true);
   CATS.forEach(function(c){ if (!c.amount) uploader(c.key, $('.exp[data-key="' + c.key + '"] .up'), 'image/*,application/pdf', true); });
   v.oninput = saveDraftSoon; v.onchange = saveDraftSoon;
+  if (!storageOK()) $('#aEditBar').innerHTML = '<div class="box warn"><b>這個瀏覽器不能暫存資料</b>：手機開相機時網頁如果被重新載入，填好的資料會不見。' +
+    '建議複製這個網址，改用手機的 Chrome 或 Safari 開啟。</div>';
   ['aStart','aFrom','aTo'].forEach(function(id){ $('#' + id).addEventListener('input', updateQuota); });
   $('#aName').addEventListener('change', lookupStaff);
   $$('input[name=aIdent]').forEach(function(r){ r.addEventListener('change', updateQuota); });
