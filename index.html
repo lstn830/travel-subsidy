@@ -34,6 +34,10 @@
   input[type=text],input[type=date],input[type=number],input[type=email],input[type=password],select,textarea{
     font:inherit;font-size:16px;padding:8px 10px;border:1px solid var(--line);border-radius:7px;color:var(--ink);background:#fff;width:100%}
   textarea{min-height:70px;resize:vertical}
+  div.f{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--muted)}
+  .rocd{display:flex;align-items:center;gap:4px;color:var(--ink);font-size:15px}
+  .rocd select{flex:1 1 0;min-width:0;padding:8px 4px}
+  .rocd select:disabled{background:var(--bg);color:var(--ink);opacity:1}
   .radios{display:flex;gap:18px;flex-wrap:wrap;margin-top:4px}
   .radios label{display:flex;align-items:center;gap:6px;font-size:16px;color:var(--ink)}
   .box{border-radius:8px;padding:12px 16px;margin-top:14px;font-size:15px}
@@ -289,7 +293,7 @@ function uploader(cat, el, accept, pre){
 }
 
 /* ---------- 草稿：網頁被重新載入時，把填到一半的資料帶回 ---------- */
-var PAGE_VER = 'v13（1151222）';
+var PAGE_VER = 'v14（1151222）';
 var DRAFT_KEY = 'travelSubsidyDraft1', DRAFT_T = null;
 function storageOK(){ try { localStorage.setItem('__t', '1'); localStorage.removeItem('__t'); return true; } catch (e) { return false; } }
 // 開相機、切到別的 App 時網頁會被暫停，先把草稿存起來
@@ -407,6 +411,46 @@ async function uploadAll(jobs, onProgress){
   return out;
 }
 
+/* ---------- 民國年月日下拉選單 ----------
+ * 手機的日期選擇器只能顯示西元，所以改用「民國年／月／日」三個下拉選單。
+ * 背後的 #id 還是一個 yyyy-MM-dd 的欄位，其他程式照舊讀寫 .value、.readOnly。 */
+function rocDateHtml(id, kind){
+  return '<span class="rocd" data-id="' + id + '" data-kind="' + kind + '">' +
+    '<select class="ry" aria-label="民國年"></select>年<select class="rm" aria-label="月"></select>月<select class="rd" aria-label="日"></select>日</span>' +
+    '<input type="hidden" id="' + id + '">';
+}
+function initRocDate(box){
+  var inp = $('#' + box.dataset.id), ys = $('.ry', box), ms = $('.rm', box), ds = $('.rd', box);
+  var cur = +String(CFG.today || new Date().toISOString()).slice(0, 4);
+  var start = box.dataset.kind === 'start', y0 = start ? 1971 : cur - 2, y1 = start ? cur : cur + 1;
+  var opt = function(v, t){ return '<option value="' + v + '">' + t + '</option>'; };
+  var h = opt('', '－'); for (var y = y1; y >= y0; y--) h += opt(y, y - 1911); ys.innerHTML = h;
+  h = opt('', '－'); for (var m = 1; m <= 12; m++) h += opt(m, m); ms.innerHTML = h;
+  h = opt('', '－'); for (var d = 1; d <= 31; d++) h += opt(d, d); ds.innerHTML = h;
+  var proto = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+  var paint = function(v){
+    var p = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v || '');
+    if (p && !$('option[value="' + (+p[1]) + '"]', ys)) ys.insertAdjacentHTML('beforeend', opt(+p[1], p[1] - 1911));
+    ys.value = p ? String(+p[1]) : ''; ms.value = p ? String(+p[2]) : ''; ds.value = p ? String(+p[3]) : '';
+  };
+  Object.defineProperty(inp, 'value', { configurable: true,
+    get: function(){ return proto.get.call(inp); }, set: function(v){ proto.set.call(inp, v); paint(v); } });
+  var ro = false;
+  Object.defineProperty(inp, 'readOnly', { configurable: true,
+    get: function(){ return ro; }, set: function(v){ ro = !!v; [ys, ms, ds].forEach(function(s){ s.disabled = ro; }); } });
+  var onSel = function(){
+    var y = +ys.value, m = +ms.value, d = +ds.value, v = '';
+    if (y && m && d) {
+      if (new Date(Date.UTC(y, m - 1, d)).getUTCMonth() === m - 1) v = y + '-' + ('0' + m).slice(-2) + '-' + ('0' + d).slice(-2);
+      else ds.value = '';   // 例如 2 月 30 日，請重選日
+    }
+    proto.set.call(inp, v);
+    inp.dispatchEvent(new Event('input', { bubbles: true }));
+    inp.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  [ys, ms, ds].forEach(function(s){ s.addEventListener('change', onSel); });
+}
+
 /* ================= 填寫申請 ================= */
 function renderApply(){
   EDIT = null;
@@ -415,10 +459,10 @@ function renderApply(){
   '<div class="card"><h2>基本資料</h2><div class="grid2">' +
     '<label class="f">店別<select id="aStore"><option value="">請選擇</option>' + CFG.stores.map(function(s){ return '<option>' + esc(s) + '</option>'; }).join('') + '</select></label>' +
     '<label class="f">姓名<input type="text" id="aName" autocomplete="name"></label>' +
-    '<label class="f">年資起算日<input type="date" id="aStart"></label>' +
+    '<div class="f">年資起算日（民國）' + rocDateHtml('aStart', 'start') + '</div>' +
     '<label class="f">旅遊地點<input type="text" id="aPlace" placeholder="例：花蓮"></label>' +
-    '<label class="f">旅遊開始日<input type="date" id="aFrom"></label>' +
-    '<label class="f">旅遊結束日<input type="date" id="aTo"></label>' +
+    '<div class="f">旅遊開始日（民國）' + rocDateHtml('aFrom', 'trip') + '</div>' +
+    '<div class="f">旅遊結束日（民國）' + rocDateHtml('aTo', 'trip') + '</div>' +
   '</div><div id="aRoster"></div>' +
   '<div style="margin-top:14px"><span class="note">申請身分</span><div class="radios">' +
     Object.keys(IDENT_LABEL).map(function(k){ return '<label><input type="radio" name="aIdent" value="' + k + '">' + IDENT_LABEL[k] + '</label>'; }).join('') +
@@ -450,6 +494,7 @@ function renderApply(){
   '<div id="aErr"></div><button type="button" class="primary big" id="aSubmit">送出申請</button><div id="aProg"></div>' +
   '<p class="ver">網頁版本 ' + PAGE_VER + '　<span id="aSaved"></span></p></div>';
 
+  $$('.rocd', v).forEach(initRocDate);
   uploader('photo', $('#upPhoto'), 'image/*', true);
   CATS.forEach(function(c){ if (!c.amount) uploader(c.key, $('.exp[data-key="' + c.key + '"] .up'), 'image/*,application/pdf', true); });
   v.oninput = saveDraftSoon; v.onchange = saveDraftSoon;
@@ -680,7 +725,7 @@ function renderLookup(){
   if (v.dataset.ready) return;
   v.dataset.ready = '1';
   v.innerHTML = '<div class="card"><h2>查詢申請進度</h2><div class="grid2">' +
-    '<label class="f">申請編號<input type="text" id="lId" placeholder="例：T20261217-001"></label>' +
+    '<label class="f">申請編號<input type="text" id="lId" placeholder="例：T1151222-001"></label>' +
     '<label class="f">姓名<input type="text" id="lName"></label></div>' +
     '<div style="margin-top:14px"><button type="button" class="primary" id="lGo">查詢</button></div><div id="lErr"></div></div><div id="lRes"></div>';
   $('#lGo').onclick = doLookup;
