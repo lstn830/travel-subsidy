@@ -283,7 +283,7 @@ function drawThumbs(arr, box, onChange){
 }
 function uploader(cat, el, accept, pre){
   FILES[cat] = [];
-  el.innerHTML = '<div class="thumbs"></div><label class="pick"><input type="file" multiple accept="' + accept + '" hidden>＋ 選擇檔案／拍照</label>';
+  el.innerHTML = '<div class="thumbs"></div><label class="pick"><input type="file" multiple accept="' + accept + '" hidden>＋ 從相簿選照片</label>';
   var input = $('input', el), redraw = function(){ drawThumbs(FILES[cat], $('.thumbs', el)); };
   input.addEventListener('change', function(){
     addPicked(FILES[cat], input.files, redraw, pre);
@@ -293,7 +293,9 @@ function uploader(cat, el, accept, pre){
 }
 
 /* ---------- 草稿：網頁被重新載入時，把填到一半的資料帶回 ---------- */
-var PAGE_VER = 'v14（1151222）';
+var PAGE_VER = 'v15（1151222）';
+// 手機開相機時記憶體不夠，Chrome 會把網頁關掉、剛拍的照片會不見，所以請同仁先拍好再從相簿選
+var PICK_TIP = '<div class="box info" style="margin-top:8px">📷 <b>請先用手機的「相機」App 拍好</b>，再按下面的按鈕從相簿選。手機跳出選單時，請點「相簿」「圖庫」或「檔案」，<b>不要點「相機」</b>（記憶體不夠時網頁會被關掉，剛拍的照片會不見）。</div>';
 var DRAFT_KEY = 'travelSubsidyDraft1', DRAFT_T = null;
 function storageOK(){ try { localStorage.setItem('__t', '1'); localStorage.removeItem('__t'); return true; } catch (e) { return false; } }
 // 開相機、切到別的 App 時網頁會被暫停，先把草稿存起來
@@ -362,7 +364,7 @@ function restoreDraft(){
   if (!any) return;
   $('#aEditBar').innerHTML = '<div class="box info">已帶回你剛才填到一半的資料（手機開相機時，網頁有時會被重新載入）。請檢查一下再繼續填。' +
     (lost ? '<br>有 ' + lost + ' 個檔案放太久已失效，請重新上傳。' : '') +
-    '<br>剛拍的照片如果沒出現，請先用手機相機拍好，再按「選擇檔案」或「📎 附單據」從相簿選。' +
+    '<br>剛才選的照片如果沒出現，請再從相簿選一次。' +
     '　<button type="button" id="dClear">清除，重新填寫</button></div>';
   $('#dClear').onclick = function(){ clearDraft(); renderApply(); window.scrollTo(0, 0); };
   lookupStaff(); updateTotal();
@@ -471,11 +473,11 @@ function renderApply(){
   '<div id="aQuota"></div></div>' +
 
   '<div class="card"><h2>旅遊照片 <small>至少 4 張</small></h2>' +
-    '<p class="note">本人需正面入鏡，照片內要有飯店名稱、車站名、旅遊景點等可以辨識的地標。</p><div id="upPhoto"></div></div>' +
+    '<p class="note">本人需正面入鏡，照片內要有飯店名稱、車站名、旅遊景點等可以辨識的地標。</p>' + PICK_TIP + '<div id="upPhoto"></div></div>' +
 
   '<div class="card"><h2>費用單據</h2>' +
     '<p class="note">可申請項目：外地（台南之外）的住宿、交通、餐食、門票。收據抬頭與統編都不要填；三聯式發票請打個人所屬分店統編；手開發票須有統編及抬頭。<b>電子發票請附消費明細，否則不予認列。</b></p>' +
-    '<p class="note"><b>以下項目都是選填</b>：有哪一項費用就填哪一項，沒有的項目留空白即可。每一張單據填一筆金額，並在金額旁按「📎 附單據」拍照或上傳那張單據。</p>' +
+    '<p class="note"><b>以下項目都是選填</b>：有哪一項費用就填哪一項，沒有的項目留空白即可。每一張單據填一筆金額，並在金額旁按「📎 從相簿附單據」選那張單據的照片（PDF 也可以）。</p>' + PICK_TIP +
     '<div class="box warn"><b>提醒：費用收據正本請在送出申請後一週內（' + (CFG.receiptDays || 7) + ' 天內）送回人資部。</b></div>' +
     '<div id="aExp">' + CATS.map(function(c){
       return '<div class="exp" data-key="' + c.key + '"><div class="exp-h"><b>' + c.label + '</b>' + (c.hint ? '<span class="note">' + c.hint + '</span>' : '') + '</div>' +
@@ -602,7 +604,7 @@ function amtRowHtml(){
   var rid = 'r' + (++RID);
   RFILES[rid] = [];
   return '<div class="amt-row" data-rid="' + rid + '"><input type="number" min="0" inputmode="numeric" class="amt" aria-label="金額" placeholder="金額">' +
-    '<label class="pick"><input type="file" multiple accept="image/*,application/pdf" hidden class="rf">📎 附單據</label>' +
+    '<label class="pick"><input type="file" multiple accept="image/*,application/pdf" hidden class="rf">📎 從相簿附單據</label>' +
     '<button type="button" class="amt-del" aria-label="刪除這筆" title="刪除這筆">✕</button><div class="thumbs"></div></div>';
 }
 function readExpenses(){
@@ -658,7 +660,7 @@ async function submitApply(){
     e.items.forEach(function(i, k){
       var tag = '「' + e.label + '」' + (e.items.length > 1 ? '第 ' + (k + 1) + ' 筆' : '');
       var bad = false;
-      if (i.amount > 0 && !i.files.length) { errs.push(tag + '金額 ' + money(i.amount) + ' 元，請在旁邊按「📎 附單據」上傳單據'); bad = true; }
+      if (i.amount > 0 && !i.files.length) { errs.push(tag + '金額 ' + money(i.amount) + ' 元，請在旁邊按「📎 從相簿附單據」上傳單據'); bad = true; }
       if (i.files.length && i.amount <= 0) { errs.push(tag + '有附單據，請填金額'); bad = true; }
       i.el.classList.toggle('miss', bad);
     });
