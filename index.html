@@ -91,6 +91,13 @@
   table.sig td{text-align:center;vertical-align:middle;height:90px;width:20%}
   table.sig img{max-width:100%;max-height:70px}
   .sig-meta{font-size:12px;color:var(--muted)}
+  .cut{color:#b42318}
+  table.adj input{width:100%;min-width:64px;box-sizing:border-box}
+  table.adj td:first-child,table.adj th:first-child{min-width:96px}
+  table.adj td:nth-child(2){width:96px}
+  table.adj .adjNoL{display:block;font-size:13px;white-space:nowrap;margin-top:4px}
+  table.adj .adjNoL input{width:auto;min-width:0}
+  table.adj tr.cutrow td{background:#fff4f2}
   .atts{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:6px}
   .att{width:140px;font-size:12px;color:var(--muted);word-break:break-all}
   .att .ph{width:140px;height:140px;border:1px solid var(--line);border-radius:6px;display:flex;align-items:center;justify-content:center;background:var(--bg);overflow:hidden}
@@ -160,6 +167,9 @@ function $(s, r){ return (r || document).querySelector(s); }
 function $$(s, r){ return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
 function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
 function money(n){ return (Number(n) || 0).toLocaleString(); }
+// 人資審核後的核定金額（沒有扣減就是申請的金額）
+function okAmt(e){ return (e.ok !== undefined && e.ok !== null && e.ok !== '') ? (Number(e.ok) || 0) : (Number(e.amount) || 0); }
+function okSum(list){ return (list || []).reduce(function(s, e){ return s + okAmt(e); }, 0); }
 function roc(s){ s = String(s || ''); return s.replace(/^(\d{4})/, function(m){ return String(m - 1911); }).replace(/-/g, '/'); }
 function errMsg(e){ return String((e && e.message) || e).replace(/^(Exception|Error|ScriptError):\s*/i, ''); }
 // 這份網頁可以放在兩個地方：
@@ -293,7 +303,7 @@ function uploader(cat, el, accept, pre){
 }
 
 /* ---------- 草稿：網頁被重新載入時，把填到一半的資料帶回 ---------- */
-var PAGE_VER = 'v15（1151222）';
+var PAGE_VER = 'v16（1151224）';
 // 手機開相機時記憶體不夠，Chrome 會把網頁關掉、剛拍的照片會不見，所以請同仁先拍好再從相簿選
 var PICK_TIP = '<div class="box info" style="margin-top:8px">📷 <b>請先用手機的「相機」App 拍好</b>，再按下面的按鈕從相簿選。手機跳出選單時，請點「相簿」「圖庫」或「檔案」，<b>不要點「相機」</b>（記憶體不夠時網頁會被關掉，剛拍的照片會不見）。</div>';
 var DRAFT_KEY = 'travelSubsidyDraft1', DRAFT_T = null;
@@ -750,6 +760,8 @@ function showLookup(r, id, name){
         (s.signer ? '✓ ' + esc(s.signer) + '　' + esc(roc(s.time)) :
           s.skip ? '免簽' : s.role === nowRole ? '等待簽核中' : s.optional ? '非必要' : '—') + '</span></li>';
     }).join('') + '</ul>';
+  if (r.adjust && r.adjust.length) html += '<div class="box warn"><b>人資審核後，以下費用有扣減（核定費用 ' + money(r.okTotal) + ' 元）：</b><ul style="margin:6px 0 0">' +
+    r.adjust.map(function(a){ return '<li>' + esc(a.label) + '：申請 ' + money(a.amount) + ' 元，' + (a.ok === 0 ? '不予補助' : '核定 ' + money(a.ok) + ' 元') + (a.note ? '（' + esc(a.note) + '）' : '') + '</li>'; }).join('') + '</ul></div>';
   if (r.reason) html += '<div class="box ' + (r.status === '不予受理' ? 'bad' : 'warn') + '"><b>' + esc(r.status) + '原因：</b>' + esc(r.reason) + '</div>';
   if (r.canResubmit) {
     html += '<h4>補件（只能補一次）</h4><label class="f">補件說明<textarea id="sNote" placeholder="說明補了什麼"></textarea></label>' +
@@ -937,9 +949,13 @@ function renderDetail(d){
       (r['Email'] ? kv('Email', esc(r['Email'])) : '') +
     '</table>' +
     '<h4>費用明細</h4><table class="grid"><thead><tr><th>項目</th><th>金額</th><th>說明</th></tr></thead><tbody>' +
-      d.expenses.map(function(e){ return '<tr><td>' + esc(e.label) + '</td><td class="n">' + (e.amount ? money(e.amount) : '') +
-        (e.amounts && e.amounts.length > 1 ? '<br><span class="sig-meta">' + e.amounts.map(money).join(' + ') + '</span>' : '') + '</td><td>' + esc(e.note) + '</td></tr>'; }).join('') +
-      '<tr><th>合計</th><td class="n"><b>' + money(r['費用合計']) + '</b></td><td></td></tr></tbody></table>' +
+      d.expenses.map(function(e){ var cut = okAmt(e) < (Number(e.amount) || 0);
+        return '<tr><td>' + esc(e.label) + '</td><td class="n">' + (e.amount ? (cut ? '<s>' + money(e.amount) + '</s>' : money(e.amount)) : '') +
+        (e.amounts && e.amounts.length > 1 ? '<br><span class="sig-meta">' + e.amounts.map(money).join(' + ') + '</span>' : '') +
+        (cut ? '<br><b class="cut">' + (okAmt(e) === 0 ? '不予補助' : '核定 ' + money(okAmt(e))) + '</b>' : '') + '</td><td>' + esc(e.note) +
+        (cut && e.okNote ? (e.note ? '<br>' : '') + '<span class="cut">人資：' + esc(e.okNote) + '</span>' : '') + '</td></tr>'; }).join('') +
+      '<tr><th>合計</th><td class="n"><b>' + money(r['費用合計']) + '</b>' +
+        (okSum(d.expenses) < (Number(r['費用合計']) || 0) ? '<br><b class="cut">核定 ' + money(okSum(d.expenses)) + '</b>' : '') + '</td><td></td></tr></tbody></table>' +
     '<h4>附件 <span class="note">（點照片可放大）</span></h4>' +
     groups.map(function(g){
       var fs = d.files.filter(function(f){ return f.cat === g.cat; });
@@ -958,12 +974,22 @@ function renderDetail(d){
     '</tr></table>';
 
   if (d.canAct) {
-    var pref = d.stage === '人資' ? Math.min(Number(r['費用合計']) || 0, remain) : (d.stage === '財務' ? r['人資核發金額'] : '');
+    var hrAdj = d.stage === '人資' && !d.optional;
+    var adjRows = hrAdj ? d.expenses.filter(function(e){ return Number(e.amount) > 0; }) : [];
+    var pref = d.stage === '人資' ? Math.min(okSum(d.expenses), remain) : (d.stage === '財務' ? r['人資核發金額'] : '');
     html += '<div class="card no-print" style="border-color:var(--accent);margin-top:18px">' +
       (d.optional ? '<h2>' + esc(d.stage) + '補簽（非必要）</h2><p class="note">這筆申請已經核准，簽名只做紀錄，簽不簽都不影響核准。</p>'
                   : '<h2>輪到你簽核（' + esc(d.stage) + '）</h2>') +
+      (adjRows.length ? '<h4 style="margin-top:4px">審核費用</h4><p class="note">不予補助的費用：把「核定」改小，或勾「不補助」，並寫原因（申請人會看到）。</p>' +
+        '<table class="grid adj"><thead><tr><th>項目／申請</th><th>核定</th><th>扣減原因</th></tr></thead><tbody>' +
+        adjRows.map(function(e){ var v = okAmt(e);
+          return '<tr data-key="' + esc(e.key) + '" data-amt="' + Number(e.amount) + '" data-label="' + esc(e.label) + '"><td>' + esc(e.label) + '<br><span class="sig-meta">申請 ' + money(e.amount) + ' 元</span></td>' +
+            '<td><input type="number" min="0" max="' + Number(e.amount) + '" inputmode="numeric" class="adjOk" value="' + v + '"' + (v === 0 ? ' disabled' : '') + '>' +
+            '<label class="adjNoL"><input type="checkbox" class="adjNo"' + (v === 0 ? ' checked' : '') + '> 不補助</label></td>' +
+            '<td><input type="text" class="adjNote" maxlength="100" placeholder="原因" value="' + esc(e.okNote || '') + '"></td></tr>'; }).join('') +
+        '<tr><th>核定合計<br><span class="sig-meta">申請 ' + money(r['費用合計']) + ' 元</span></th><td class="n"><b id="adjSum">' + money(okSum(d.expenses)) + '</b></td><td></td></tr></tbody></table>' : '') +
       (d.stageAmount ? '<label class="f" style="max-width:240px">核發金額（元）<input type="number" min="0" id="dAmt" value="' + esc(pref) + '"></label>' +
-        (d.stage === '人資' ? '<p class="note">預設為「費用合計」和「剩餘額度」中較低的金額，請依單據審核調整（例如扣除紀念品、伴手禮、個人衣物）。</p>' : '') : '') +
+        (d.stage === '人資' ? '<p class="note">預設為「核定合計」和「剩餘額度」中較低的金額，改了上面的核定金額會自動重算。</p>' : '') : '') +
       '<div class="note" style="margin-top:8px">請在下方框內用手指或滑鼠簽名</div>' +
       '<div class="padwrap"><span class="hint">簽名區</span><canvas id="pad"></canvas><button type="button" id="padClear">清除重簽</button></div>' +
       '<div id="dErr"></div><button type="button" class="primary big" id="dSign">簽名並送出</button>' +
@@ -997,11 +1023,51 @@ function renderDetail(d){
       try { await fn(); loadList(); }
       catch (e) { if (!handleAuth(e)) { $('#dErr').innerHTML = '<div class="errors">' + esc(errMsg(e)) + '</div>'; $$('#v-review button').forEach(function(b){ b.disabled = false; }); } }
     };
+    // 人資審核費用：改核定金額或勾不補助時，重算核定合計和核發金額
+    var adjTr = $$('#v-review table.adj tr[data-key]');
+    var amtTouched = false;
+    if ($('#dAmt')) $('#dAmt').addEventListener('input', function(){ amtTouched = true; });
+    var adjCalc = function(){
+      var sum = 0;
+      adjTr.forEach(function(tr){
+        var inp = $('.adjOk', tr), no = $('.adjNo', tr), max = Number(tr.dataset.amt);
+        if (no.checked) { inp.value = 0; inp.disabled = true; } else inp.disabled = false;
+        var v = Math.round(Number(inp.value) || 0);
+        sum += Math.max(0, Math.min(v, max));
+        tr.classList.toggle('cutrow', v < max);
+      });
+      var other = d.expenses.filter(function(e){ return !(Number(e.amount) > 0); }).reduce(function(s, e){ return s + okAmt(e); }, 0);
+      sum += other;
+      if ($('#adjSum')) $('#adjSum').textContent = money(sum);
+      if ($('#dAmt') && !amtTouched) $('#dAmt').value = Math.min(sum, remain);
+      return sum;
+    };
+    adjTr.forEach(function(tr){
+      $('.adjOk', tr).addEventListener('input', adjCalc);
+      $('.adjNo', tr).addEventListener('change', function(){
+        if (!this.checked) { var inp = $('.adjOk', tr); if (Number(inp.value) === 0) inp.value = tr.dataset.amt; }
+        adjCalc();
+      });
+    });
+    if (adjTr.length) adjCalc();
     $('#dSign').onclick = function(){
       if (pad.isEmpty()) { $('#dErr').innerHTML = '<div class="errors">請先在簽名區簽名</div>'; return; }
       var amt = $('#dAmt') ? $('#dAmt').value : '';
       if ($('#dAmt') && amt === '') { $('#dErr').innerHTML = '<div class="errors">請填寫核發金額</div>'; return; }
-      act(this, function(){ return call('sign', R.token, id, { signature: pad.toDataURL(), amount: amt, stage: d.stage }); });
+      var adjust = null, bad = '';
+      if (adjTr.length) {
+        adjust = adjTr.map(function(tr){
+          var max = Number(tr.dataset.amt), raw = $('.adjOk', tr).value, v = Math.round(Number(raw)), note = $('.adjNote', tr).value.trim();
+          if (!bad && (raw === '' || !(v >= 0))) bad = '請填寫「' + tr.dataset.label + '」的核定金額';
+          if (!bad && v > max) bad = '「' + tr.dataset.label + '」的核定金額不能超過申請的 ' + money(max) + ' 元';
+          if (!bad && v < max && !note) bad = '「' + tr.dataset.label + '」有扣減，請填寫原因';
+          return { key: tr.dataset.key, ok: raw === '' ? '' : v, note: note };
+        });
+        var sum = adjCalc();
+        if (!bad && Number(amt) > sum) bad = '核發金額不能超過核定合計 ' + money(sum) + ' 元';
+      }
+      if (bad) { $('#dErr').innerHTML = '<div class="errors">' + esc(bad) + '</div>'; return; }
+      act(this, function(){ return call('sign', R.token, id, { signature: pad.toDataURL(), amount: amt, stage: d.stage, adjust: adjust }); });
     };
     var reject = function(final){
       var reason = $('#dReason').value.trim();
